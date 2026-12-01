@@ -20,6 +20,7 @@ Stack: **React 19 + Vite 8**, **FFmpeg.wasm**, **mediabunny**, **Firebase** e **
 ### 2. `Cortes`
 - Carga de vídeo para cortar.
 - Marcado de cortes sobre el vídeo.
+- El campo *Nombre* de cada corte sugiere automáticamente el texto ya escrito en los cortes anteriores (nombres y acciones), como autocompletado predictivo al escribir.
 - Recorte de clips con FFmpeg.wasm.
 - Botón **Guardar**: exporta todos los cortes (marcas, duraciones, nombres, acciones, fotos y edición) a un archivo `.json` que luego se puede cargar en `Base de datos`.
 
@@ -170,5 +171,6 @@ powershell -ExecutionPolicy Bypass -File scripts\\auto-update.ps1
 
 ### Cambios importantes
 
+- **2026-12-01**: autocompletado predictivo en el campo *Nombre* de `Cortes`: al escribir se sugieren los nombres/acciones ya usados en los cortes anteriores.
 - **2026-11-20**: botón **Guardar** en `Cortes` que exporta todos los cortes a `.json`; el import `.json` de `Base de datos` detecta ese formato, lo lee y registra el archivo en la tabla.
 - **2026-11-18**: calcada la configuración de `Noticias`: Dependabot diario y escalonado (también para GitHub Actions), CI con pnpm, auto-merge tras CI y `update-node.yml` + `scripts/update-node-version.mjs` para actualizar Node.js a la última LTS con commit directo a `main`.

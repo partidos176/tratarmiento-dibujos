@@ -6611,9 +6611,19 @@ const terminar = () => {
                       return String(nombreCortes[k] || '').split('(')[0].trim();
                     };
                     const accionesCortes = [...new Set(ord.map(accionDeCorte).filter(Boolean))].sort();
+                    // Texto ya escrito en los cortes: se ofrece como sugerencia al nombrar otro corte.
+                    const sugerenciasCorte = [...new Set(ord.flatMap((ct) => {
+                      const k = String(ct);
+                      return [nombreCortes[k], accionCortes[k]]
+                        .map((v) => String(v ?? '').trim())
+                        .filter(Boolean);
+                    }))];
                     const visibles = (filtroAccionCortes && filtroAccionCortes !== '__notas__') ? ord.filter((ct) => accionDeCorte(ct) === filtroAccionCortes) : ord;
                     return (
                     <>
+                    <datalist id="sugerencias-nombre-corte">
+                      {sugerenciasCorte.map((s) => <option key={s} value={s} />)}
+                    </datalist>
                     <select
                       value={filtroAccionCortes}
                       onChange={(e) => setFiltroAccionCortes(e.target.value)}
@@ -6673,7 +6683,9 @@ const terminar = () => {
                           value={nombreCortes[String(ct)] ?? ''}
                           onChange={(e) => { const v = e.target.value; setNombreCortes(prev => ({ ...prev, [String(ct)]: v })); }}
                           onClick={(e) => e.stopPropagation()}
+                          list="sugerencias-nombre-corte"
                           placeholder="Nombre"
+                          title="Escribe para ver sugerencias de los nombres/acciones ya usados en otros cortes"
                           style={{ flex: 1, minWidth: '110px', background: '#0f172a', border: '1px solid #334155', borderRadius: '6px', padding: '0.3rem 0.5rem', color: '#e2e8f0', fontSize: '0.75rem', fontFamily: 'Inter, sans-serif', outline: 'none' }}
                         />
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
