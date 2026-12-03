@@ -5452,7 +5452,13 @@ const terminar = () => {
       : '';
     const fill = f.sinRelleno ? 'none' : (f.rayado ? `url(#rayado-${f.id})` : f.color);
     const op = (f.opacidad ?? 0.5) * (f.tipo === 'texto' ? e : 1);
-    const common = `fill="${fill}" fill-opacity="${f.sinRelleno ? 0 : op}" stroke="${f.color}" stroke-opacity="${op}" stroke-width="2"`;
+    // El borde se pinta a opacidad completa, igual que en el editor (shapeProps
+    // no fija strokeOpacity). Si se le aplica la opacidad de la figura, un
+    // trazo del mismo color que el relleno se funde con él y el grosor no se
+    // ve en el vídeo que luego se reproduce en Cortes/Montaje. En los círculos
+    // "sin relleno" (opacidad 0) el contorno llegaba a desaparecer del todo.
+    const strokeOp = 1;
+    const common = `fill="${fill}" fill-opacity="${f.sinRelleno ? 0 : op}" stroke="${f.color}" stroke-opacity="${strokeOp}" stroke-width="2"`;
 
     if (f.tipo === 'polilinea') {
       const pts = f.puntos || [];
@@ -5612,7 +5618,7 @@ const terminar = () => {
       const cy = f.puntos.reduce((s, p) => s + p.y, 0) / f.puntos.length;
       const pts = f.puntos.map(p => (cx + (p.x - cx) * e) * d.w + ',' + (cy + (p.y - cy) * e) * d.h).join(' ');
       const swSq = (f.grosor != null) ? f.grosor * d.h : 2;
-       return pat + '<polygon points="' + pts + '" fill="' + fill + '" fill-opacity="' + (f.sinRelleno ? 0 : op) + '" stroke="' + f.color + '" stroke-opacity="' + op + '" stroke-width="' + swSq + '"' + dash + '/>';
+       return pat + '<polygon points="' + pts + '" fill="' + fill + '" fill-opacity="' + (f.sinRelleno ? 0 : op) + '" stroke="' + f.color + '" stroke-opacity="' + strokeOp + '" stroke-width="' + swSq + '"' + dash + '/>';
     }
     if (f.tipo === 'cuadrado') {
       const x = f.x * d.w;
@@ -5621,7 +5627,7 @@ const terminar = () => {
       const h = (f.alto ?? 0.1) * d.h * e;
       const rot = f.rot ? ` transform="rotate(${f.rot} ${x} ${y})"` : '';
       const swSq2 = (f.grosor != null) ? f.grosor * d.h : 2;
-       return `${pat}<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}"${rot} fill="${fill}" fill-opacity="${f.sinRelleno ? 0 : op}" stroke="${f.color}" stroke-opacity="${op}" stroke-width="${swSq2}"/>`;
+       return `${pat}<rect x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}"${rot} fill="${fill}" fill-opacity="${f.sinRelleno ? 0 : op}" stroke="${f.color}" stroke-opacity="${strokeOp}" stroke-width="${swSq2}"/>`;
     }
 
     if (f.tipo === 'cilindro') {
@@ -5649,10 +5655,10 @@ const terminar = () => {
     const ry = (f.alto * d.h / 2) * e;
     if (rx <= 0.001 || ry <= 0.001) return '';
     const rot = f.rot ? ` transform="rotate(${f.rot} ${cx} ${cy})"` : '';
-    const sw = f.sinRelleno ? 1 : (f.grosor != null ? f.grosor * d.h : 2);
+    const sw = f.sinRelleno ? 1 : Math.max(1, (f.grosor ?? 0.005) * d.h);
     const strokeColor = f.sinRelleno ? '#ffffff' : f.color;
     const dash = (!f.sinRelleno && f.discontinuo) ? ' stroke-dasharray="6,4"' : '';
-    return `${pat}<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"${rot} fill="${fill}" fill-opacity="${f.sinRelleno ? 0 : op}" stroke="${strokeColor}" stroke-opacity="${op}" stroke-width="${sw}"${dash}/>`;
+    return `${pat}<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}"${rot} fill="${fill}" fill-opacity="${f.sinRelleno ? 0 : op}" stroke="${strokeColor}" stroke-opacity="${strokeOp}" stroke-width="${sw}"${dash}/>`;
   };
 
   const generarVideo = async (figurasFn, fondoDataUrl, w, h, onProgress) => {
