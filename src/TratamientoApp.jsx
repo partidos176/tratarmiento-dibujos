@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { guardarSesion, cargarSesion, guardarVideosBD, cargarVideosBD, borrarTodoLocal, guardarBlobVideoExport, leerBlobVideoExport } from './persistencia';
-import { loadFFmpeg, isFFmpegSupported } from './ffmpegUtil';
+import { loadFFmpeg, isFFmpegSupported, quitarAudioVideo } from './ffmpegUtil';
 // fetchFile sale solo de aqui. Antes ademas se hacia un await import('@ffmpeg/util')
 // en cuatro sitios mas, pero como el modulo ya se carga de forma estatica ese await
 // no ahorraba nada: Vite lo avisa con INEFFECTIVE_DYNAMIC_IMPORT.
@@ -82,6 +82,27 @@ const [hoja, setHoja] = useState('Base de datos');
   const [arrastrandoMarcaId, setArrastrandoMarcaId] = useState(null);
   const [arrastrePos, setArrastrePos] = useState(null);
   const [aviso, setAviso] = useState(null);
+  const [quitandoAudio, setQuitandoAudio] = useState(false);
+  const esVideoFile = (f) => !!(f && ((f.type || '').startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv|avi|ogv)$/i.test(f.name || '')));
+  // Todo vídeo que entra en la app se guarda SIN pista de audio. Si no se
+  // puede quitar, NO se carga el vídeo: nunca entra un archivo con audio.
+  const prepararVideoSinAudio = async (file) => {
+    if (!esVideoFile(file)) return file;
+    setQuitandoAudio(true);
+    try {
+      const ext = /\.(mp4|m4v|mov)$/i.test(file.name || '') || /mp4/i.test(file.type || '') ? 'mp4' : 'webm';
+      const base = (file.name || 'video').replace(/\.[^.]+$/, '') || 'video';
+      const blob = await quitarAudioVideo(file, ext);
+      console.info('[sin audio] ' + (file.name || 'video') + ': ' + file.size + ' → ' + blob.size + ' bytes');
+      return new File([blob], `${base}.${ext}`, { type: blob.type || file.type });
+    } catch (e) {
+      console.error('No se pudo quitar la pista de audio', e);
+      setAviso('No se pudo quitar la pista de audio al vídeo «' + (file.name || 'video') + '». No se ha cargado.');
+      return null;
+    } finally {
+      setQuitandoAudio(false);
+    }
+  };
   // Aviso de la copia del vídeo a la carpeta del servidor: se enseña pegado a
   // la tabla de la hoja Base de datos, no como ventana emergente, para que no
   // interrumpa al cargar los vídeos.
@@ -335,7 +356,10 @@ const [filaSelMontaje, setFilaSelMontaje] = useState(null);
     nombreCortes: { ...nombreCortes },
     accionCortes: { ...accionCortes },
     cortesEditados: { ...cortesEditados },
-    fotoPorCorte: { ...fotoPorCorte }
+    fotoPorCorte: { ...fotoPorCorte },
+    // Las notas de voz viajan con el audio (dataUrl) para que el Guardar de
+    // Cortes y la sesión no pierdan las notas importadas.
+    notasVoz: (notasVoz || []).map(n => ({ ...n }))
   });
   // Los tiempos se guardan en minutos de VIDEO; los offsets van solo para poder
   // mostrar el minuto de PARTIDO al volver a cargar el archivo (cortesEnVideo).
@@ -453,6 +477,7 @@ const [filaSelMontaje, setFilaSelMontaje] = useState(null);
     setAccionCortes(objStr(data.accionCortes));
     setCortesEditados(objStr(data.cortesEditados));
     setFotoPorCorte(objStr(data.fotoPorCorte));
+    if (Array.isArray(data.notasVoz)) setNotasVoz(data.notasVoz);
     if (Array.isArray(data.fotos)) {
       const limpias = await Promise.all(
         data.fotos.filter(f => f && f.id != null && f.dataUrl).map(async (f) => {
@@ -922,13 +947,19 @@ const [filaSelMontaje, setFilaSelMontaje] = useState(null);
 
   useEffect(() => {
     if (!videoInicial) return;
-    if (videoUrl) URL.revokeObjectURL(videoUrl);
-    const url = URL.createObjectURL(videoInicial);
-    const file = videoInicial instanceof File ? videoInicial : new File([videoInicial], 'corte.mp4', { type: 'video/mp4' });
-    setArchivo(file);
-    setVideoUrl(url);
-    setProgreso(0);
-    setHoja('Cortes');
+    let cancelado = false;
+    (async () => {
+      const original = videoInicial instanceof File ? videoInicial : new File([videoInicial], 'corte.mp4', { type: 'video/mp4' });
+      const file = await prepararVideoSinAudio(original);
+      if (cancelado || !file) return;
+      if (videoUrl) URL.revokeObjectURL(videoUrl);
+      const url = URL.createObjectURL(file);
+      setArchivo(file);
+      setVideoUrl(url);
+      setProgreso(0);
+      setHoja('Cortes');
+    })();
+    return () => { cancelado = true; };
   }, [videoInicial]);
   const svgRef = useRef(null);
   const dragRef = useRef(null);
@@ -1049,8 +1080,10 @@ const bdVideoTargetRef = useRef(null);
 
   const colores = ['#ef4444', '#3b82f6', '#22c55e', '#facc15', '#f97316', '#8b5cf6', '#ec4899', '#06b6d4', '#14b8a6', '#84cc16', '#d946ef', '#92400e', '#000000', '#ffffff'];
 
-  const handleFile = (e) => {
-    const f = e.target.files[0] || null;
+  const handleFile = async (e) => {
+    const original = e.target.files[0] || null;
+    const f = await prepararVideoSinAudio(original);
+    if (original && !f) return;
     if (videoUrl) URL.revokeObjectURL(videoUrl);
     setArchivo(f);
     setVideoUrl(f ? URL.createObjectURL(f) : '');
@@ -1096,24 +1129,36 @@ const bdVideoTargetRef = useRef(null);
     const f2 = off2 != null ? off2 : f1;
     const off = hay ? ((seg2 != null && secs >= seg2) ? f2 : f1) : 0;
     const target = Math.max(0, secs + off);
-    try { setAviso('Seek ' + minuto + ' -> ' + target.toFixed(1) + 's'); } catch (_) {}
     try {
       v.currentTime = target;
       const p = v.play();
-      if (p && typeof p.catch === 'function') p.catch((e) => { try { setAviso('play error: ' + (e && e.message ? e.message : e)); } catch (_) {} });
-    } catch (e) { try { setAviso('play throw: ' + (e && e.message ? e.message : e)); } catch (_) {} }
+      if (p && typeof p.catch === 'function') p.catch((e) => { try { console.warn('play error:', e); } catch (_) {} });
+    } catch (e) { try { console.warn('play throw:', e); } catch (_) {} }
   };
   const ajustarMinutoNota = (nota, delta) => {
     if (!nota) return;
-    const secs = Math.max(0, (parsearTiempo(nota.minuto) ?? 0) + delta);
-    const nuevo = `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}`;
-    setNotasVoz((prev) => prev.map((n) => (n === nota || (n && nota && n.numero === nota.numero) ? { ...n, minuto: nuevo } : n)));
+    const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    const mueve = (t) => { const s = parsearTiempo(t); return s == null ? t : fmt(Math.max(0, s + delta)); };
+    setNotasVoz((prev) => prev.map((n) => {
+      if (!(n === nota || (n && nota && n.numero === nota.numero))) return n;
+      return {
+        ...n,
+        minuto: mueve(n.minuto),
+        ...(n.inicio != null ? { inicio: mueve(n.inicio) } : {}),
+        ...(n.fin != null ? { fin: mueve(n.fin) } : {})
+      };
+    }));
   };
-  const borrarNotaVoz = (nota) => {
+  const cambiarTextoNota = (nota, valor) => {
     if (!nota) return;
-    setNotasVoz((prev) => prev.filter((n) => !(n === nota || (n && nota && n.numero === nota.numero))));
-    // quitar también de Montaje si se había insertado
-    setFilasMontaje((prev) => prev.filter((f) => !(f && f.tipo === 'nota' && f.notaNumero === nota.numero)));
+    setNotasVoz((prev) => prev.map((n) => (n === nota || (n && nota && n.numero === nota.numero) ? { ...n, texto: valor, nota: valor } : n)));
+    // La fila de Montaje asociada guarda el texto en 'accion' y el rótulo en
+    // 'concepto': el «NOTA n» se sustituye por el texto nuevo (si lo hay).
+    setFilasMontaje((prev) => prev.map((f) => {
+      if (!(f && f.tipo === 'nota' && f.notaNumero === nota.numero)) return f;
+      const t = String(valor || '').trim();
+      return { ...f, accion: valor, concepto: t || `NOTA ${f.notaNumero}` };
+    }));
   };
   const parsearTiempo = (str) => {
     const partes = String(str).trim().split(':').map(Number);
@@ -3632,7 +3677,7 @@ else {
         try {
           const url = URL.createObjectURL(blob);
           const v = document.createElement('video');
-          v.preload = 'metadata';
+          v.muted = true; v.preload = 'metadata';
           v.onloadedmetadata = () => { const d = v.duration; try { URL.revokeObjectURL(url); } catch (_) {} fin(Number.isFinite(d) && d > 0 ? d : 0); };
           v.onerror = () => { try { URL.revokeObjectURL(url); } catch (_) {} fin(0); };
           v.src = url;
@@ -3654,9 +3699,9 @@ else {
       await ffmpeg.writeFile(inName, new Uint8Array(await fetchFile(blob)));
       setProgresoOpt(2);
       if (ext === 'mp4') {
-        await ffmpeg.exec(['-i', inName, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '20', '-g', '30', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', outName]);
+        await ffmpeg.exec(['-i', inName, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '20', '-g', '30', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', outName]);
       } else {
-        await ffmpeg.exec(['-i', inName, '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '16M', '-g', '30', '-pix_fmt', 'yuv420p', outName]);
+        await ffmpeg.exec(['-i', inName, '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '16M', '-g', '30', '-pix_fmt', 'yuv420p', '-an', outName]);
       }
       const data = await ffmpeg.readFile(outName);
       try { await ffmpeg.deleteFile(inName); } catch (_) {}
@@ -3736,7 +3781,7 @@ else {
         try {
           const url = URL.createObjectURL(item.blob);
           const v = document.createElement('video');
-          v.preload = 'metadata';
+          v.muted = true; v.preload = 'metadata';
           v.onloadedmetadata = () => { const d = v.duration; try { URL.revokeObjectURL(url); } catch (_) {} fin(Number.isFinite(d) && d > 0 ? d : 0); };
           v.onerror = () => { try { URL.revokeObjectURL(url); } catch (_) {} fin(0); };
           v.src = url;
@@ -3758,9 +3803,9 @@ else {
       await ffmpeg.writeFile(inName, new Uint8Array(await fetchFile(item.blob)));
       setProgresoOpt(2);
       if (item.ext === 'mp4') {
-        await ffmpeg.exec(['-i', inName, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-g', '30', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', outName]);
+        await ffmpeg.exec(['-i', inName, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23', '-g', '30', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', outName]);
       } else {
-        await ffmpeg.exec(['-i', inName, '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '8M', '-g', '30', '-pix_fmt', 'yuv420p', outName]);
+        await ffmpeg.exec(['-i', inName, '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '8M', '-g', '30', '-pix_fmt', 'yuv420p', '-an', outName]);
       }
       const data = await ffmpeg.readFile(outName);
       try { await ffmpeg.deleteFile(inName); } catch (_) {}
@@ -3824,6 +3869,7 @@ else {
             '-i', inputName,
             '-t', String(dur),
             '-c', 'copy',
+            '-an',
             '-avoid_negative_ts', 'make_zero',
             outName
           ]);
@@ -3871,6 +3917,7 @@ else {
             '-i', inputName,
             '-t', String(dur),
             '-c', 'copy',
+            '-an',
             '-avoid_negative_ts', 'make_zero',
             outputName
           ]);
@@ -4088,6 +4135,7 @@ else {
         '-c:v', ext === 'mp4' ? 'libx264' : 'libvpx-vp9',
         '-pix_fmt', 'yuv420p',
         '-b:v', '8M',
+        '-an',
         outputName
       ]);
       setProgresoDescarga(99);
@@ -4585,9 +4633,26 @@ const terminar = () => {
         }
         // Notas de voz (export "base datos" de futbol): se guardan antes de
         // transformar el formato, porque la rama "copia de partido" reemplaza data.
+        const audiosBD = data && data.payload && data.payload.audios && typeof data.payload.audios === 'object'
+          ? Object.entries(data.payload.audios).map(([id, a], ix) => ({
+              id,
+              numero: a && a.numero != null ? a.numero : ix + 1,
+              minuto: (a && a.minuto) || '',
+              texto: (a && (a.texto || a.nota)) || '',
+              dataUrl: (a && (a.dataUrl || a.audio)) || null,
+              audio: (a && (a.audio || a.dataUrl)) || null,
+              tipo: (a && a.tipo) || 'audio/mpeg',
+              fecha: (a && a.fecha) || null,
+              nombre: (a && a.nombre) || null
+            }))
+          : null;
         const notasImp = Array.isArray(data && data.notasVoz)
           ? data.notasVoz
-          : (Array.isArray(data && data.notas) ? data.notas : (Array.isArray(data && data.voiceNotes) ? data.voiceNotes : []));
+          : (Array.isArray(data && data.notas)
+            ? data.notas
+            : (Array.isArray(data && data.voiceNotes)
+              ? data.voiceNotes
+              : (audiosBD || [])));
         setNotasVoz(notasImp);
         // Una copia de partido de la app futbol (app='futboltotal-copia-partido')
         // no trae la lista 'filas'. Se derivan los cortes de su registro de
@@ -4635,6 +4700,40 @@ const terminar = () => {
         };
         const filas = Array.isArray(data) ? data : data.filas;
         if (!Array.isArray(filas)) { window.alert('El archivo no tiene cortes que se puedan cargar (no es un export de cortes/montaje ni una copia de partido).'); return; }
+        // Notas de voz dentro de las filas: el export de la hoja «videos» de
+        // futbol guarda cada nota como una fila con audioUrl y su minuto en
+        // inicio. Se leen ANTES de convertir inicio a segundos de vídeo, para
+        // que el minuto de la nota siga siendo el de PARTIDO.
+        if (!notasImp.length) {
+          // El minuto de la nota se guarda en tiempo de PARTIDO (seekMinutoNota
+          // le suma el offset). Si las filas ya vienen en segundos de vídeo
+          // (cortesEnVideo), se les resta el offset de su parte.
+          const minutoDeFila = (t) => {
+            const n = Number(t);
+            if (!Number.isFinite(n)) return '';
+            if (!tieneOffsets) return formatoTiempo(n);
+            const off = cortesEnVideo ? ((seg2 != null && n >= seg2 + f2) ? f2 : f1) : 0;
+            return formatoTiempo(Math.max(0, n - off));
+          };
+          const derivadas = filas
+            .filter(f => f && typeof f.audioUrl === 'string' && f.audioUrl.startsWith('data:audio'))
+            .map((f, i) => {
+              const inicio = f.inicio != null ? minutoDeFila(f.inicio) : '';
+              return {
+                numero: i + 1,
+                minuto: inicio,
+                inicio,
+                fin: f.fin != null ? minutoDeFila(f.fin) : '',
+                texto: (f.concepto && f.concepto !== 'NOTA VOZ' ? f.concepto : '') || '',
+                dataUrl: f.audioUrl,
+                audio: f.audioUrl,
+                tipo: f.audioUrl.slice(5, f.audioUrl.indexOf(';')) || 'audio/mpeg',
+                nombre: null,
+                fecha: null
+              };
+            });
+          if (derivadas.length) setNotasVoz(derivadas);
+        }
         if (hayOff) filas.forEach(f => { if (f) { if (f.inicio != null) f.inicio = aplicar(f.inicio); if (f.fin != null) f.fin = aplicar(f.fin); } });
         const ids = new Set();
         const filasUnicas = filas.filter(f => {
@@ -6348,11 +6447,13 @@ const terminar = () => {
               type="file"
               accept="video/*"
               style={{ display: 'none' }}
-              onChange={(e) => {
-                const f = e.target.files && e.target.files[0];
+              onChange={async (e) => {
+                const original = e.target.files && e.target.files[0];
                 e.target.value = '';
                 const tgt = bdVideoTargetRef.current;
-                if (!f || !tgt) return;
+                if (!original || !tgt) return;
+                const f = await prepararVideoSinAudio(original);
+                if (!f) return;
                 const url = URL.createObjectURL(f);
                 if (tgt.kind === 'new') {
                   setVideosBD(prev => [...prev, { id: Date.now() + Math.floor(Math.random() * 1000000), nombre: f.name, videoUrl: url, blob: f }]);
@@ -6512,8 +6613,10 @@ const terminar = () => {
                 type="file"
                 accept="video/*"
                 style={{ display: 'none' }}
-                onChange={(e) => {
-                  const file = e.target.files && e.target.files[0];
+                onChange={async (e) => {
+                  const original = e.target.files && e.target.files[0];
+                  if (!original) return;
+                  const file = await prepararVideoSinAudio(original);
                   if (!file) return;
                   const prevUrl = cortesVideoUrl || videoUrlCortes;
                   if (prevUrl) URL.revokeObjectURL(prevUrl);
@@ -6651,7 +6754,8 @@ const terminar = () => {
                           notas={notasVoz}
                           onSeekMinuto={seekMinutoNota}
                           onAjustarMinuto={ajustarMinutoNota}
-                          onBorrar={borrarNotaVoz}
+                          onError={(msg) => setAviso(msg)}
+                          onCambiarTexto={cambiarTextoNota}
                           getMarcada={(n) => !!corteNumAzul[claveNumNota(n)]}
                           onClickNumero={(n) => {
                             const k = claveNumNota(n);
@@ -6698,13 +6802,6 @@ const terminar = () => {
                           <button onClick={(e) => { e.stopPropagation(); const k = String(ct); const dur = duracionCortes[k] ?? 15; if (selPeriodo === `${k}-fin`) { const nd = Math.max(1, dur - 1); setDuracionCortes(prev => ({ ...prev, [k]: nd })); if (videoRefCortes.current) videoRefCortes.current.currentTime = Math.max(0, ct + nd); return; } const nuevo = Math.max(0, ct - 1); if (nuevo === ct || cortes.includes(nuevo)) return; const nk = String(nuevo); const nd = (ct + dur) - nuevo; setCortes(prev => prev.map((x) => x === ct ? nuevo : x)); setSelPeriodo(`${nuevo}-ini`); setDuracionCortes(prev => { const c = { ...prev }; delete c[k]; c[nk] = nd; return c; }); setNombreCortes(prev => { const c = { ...prev }; if (k in c) { c[nk] = c[k]; delete c[k]; } return c; }); setAccionCortes(prev => { const c = { ...prev }; if (k in c) { c[nk] = c[k]; delete c[k]; } return c; }); setCortesEditados(prev => { const c = { ...prev }; if (k in c) { c[nk] = c[k]; delete c[k]; } return c; }); setFotoPorCorte(prev => { const c = { ...prev }; if (k in c) { c[nk] = c[k]; delete c[k]; } return c; }); if (videoRefCortes.current) videoRefCortes.current.currentTime = Math.max(0, nuevo); }} title="Retroceder el inicio del corte 1s (fin fijo)" style={{ background: '#f97316', color: '#fff', fontWeight: 900, fontSize: '0.7rem', border: 'none', borderRadius: '4px', width: '20px', height: '20px', cursor: 'pointer', lineHeight: 1 }}>-</button>
                           <button onClick={(e) => { e.stopPropagation(); const k = String(ct); const dur = duracionCortes[k] ?? 15; if (selPeriodo === `${k}-fin`) { const nd = dur + 1; setDuracionCortes(prev => ({ ...prev, [k]: nd })); if (videoRefCortes.current) videoRefCortes.current.currentTime = Math.max(0, ct + nd); return; } const nuevo = ct + 1; const nd = (ct + dur) - nuevo; if (nd < 1 || cortes.includes(nuevo)) return; const nk = String(nuevo); setCortes(prev => prev.map((x) => x === ct ? nuevo : x)); setSelPeriodo(`${nuevo}-ini`); setDuracionCortes(prev => { const c = { ...prev }; delete c[k]; c[nk] = nd; return c; }); setNombreCortes(prev => { const c = { ...prev }; if (k in c) { c[nk] = c[k]; delete c[k]; } return c; }); setAccionCortes(prev => { const c = { ...prev }; if (k in c) { c[nk] = c[k]; delete c[k]; } return c; }); setCortesEditados(prev => { const c = { ...prev }; if (k in c) { c[nk] = c[k]; delete c[k]; } return c; }); setFotoPorCorte(prev => { const c = { ...prev }; if (k in c) { c[nk] = c[k]; delete c[k]; } return c; }); if (videoRefCortes.current) videoRefCortes.current.currentTime = Math.max(0, nuevo); }} title="Avanzar el inicio del corte 1s (fin fijo)" style={{ background: '#22c55e', color: '#fff', fontWeight: 900, fontSize: '0.7rem', border: 'none', borderRadius: '4px', width: '20px', height: '20px', cursor: 'pointer', lineHeight: 1 }}>+</button>
                         </div>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); const k = String(ct); setCortes(prev => prev.filter((x) => x !== ct)); setDuracionCortes(prev => { const c = { ...prev }; delete c[k]; return c; }); setNombreCortes(prev => { const c = { ...prev }; delete c[k]; return c; }); setAccionCortes(prev => { const c = { ...prev }; delete c[k]; return c; }); setCortesEditados(prev => { const c = { ...prev }; delete c[k]; return c; }); setFotoPorCorte(prev => { const c = { ...prev }; delete c[k]; return c; }); setFilasMontaje(prev => prev.filter(f => f.inicio != null && Math.abs(f.inicio - ct) > 0.01)); }}
-                          title={`Eliminar corte en ${formatoTiempo(ct)}`}
-                          style={{ background: '#dc2626', border: 'none', borderRadius: '6px', color: '#ffffff', fontWeight: 900, fontSize: '0.7rem', width: '22px', height: '22px', cursor: 'pointer', lineHeight: 1, flexShrink: 0 }}
-                        >
-                          ×
-                        </button>
                       </div>
                     );
                     })}
@@ -7885,11 +7982,14 @@ const terminar = () => {
               type="file"
               accept="image/*,video/*"
               style={{ display: 'none' }}
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (!file) return;
-                const esVideo = (file.type || '').startsWith('video/');
+              onChange={async (e) => {
+                const original = e.target.files?.[0];
+                if (!original) return;
+                const esVideo = esVideoFile(original);
                 if (esVideo) {
+                  const file = await prepararVideoSinAudio(original);
+                  e.target.value = '';
+                  if (!file) return;
                   const url = URL.createObjectURL(file);
                   const nueva = { id: Date.now(), videoUrl: url, imagenUrl: null, concepto: file.name || '', duracion: null };
                     duracionDeVideo(url).then((d) => { if (d > 0) setFilasMontaje(prev => prev.map(f => f.id === nueva.id ? { ...f, duracion: d } : f)); }).catch(() => {});
@@ -8456,6 +8556,7 @@ const terminar = () => {
               <video
                 ref={previewVideoRef}
                 src={fasePreview === 'anim' && animActualRef.current ? animActualRef.current.src : previewMontaje.src}
+                muted
                 controls
                 playsInline
                 style={{ width: '100%', borderRadius: '8px', background: '#000000', display: 'block' }}
@@ -8612,6 +8713,11 @@ const terminar = () => {
             </div>
           )}
           </div>
+        </div>
+      )}
+      {quitandoAudio && (
+        <div style={{ position: 'fixed', bottom: '1rem', right: '1rem', background: '#0f172a', border: '1px solid #38bdf8', borderRadius: '8px', padding: '0.6rem 1rem', color: '#e2e8f0', fontFamily: 'Inter, sans-serif', fontSize: '0.85rem', zIndex: 90, boxShadow: '0 8px 24px rgba(0,0,0,0.4)' }}>
+          Quitando pista de audio…
         </div>
       )}
       {aviso && (

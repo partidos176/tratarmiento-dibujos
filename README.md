@@ -4,6 +4,8 @@ Aplicación web para **tratamiento, corte, anotación y montaje de vídeo/dibujo
 
 Stack: **React 19 + Vite 8**, **FFmpeg.wasm**, **mediabunny**, **Firebase** e **IndexedDB**.
 
+> **Nota:** al cargar un vídeo (desde cualquier hoja) se le **quita la pista de audio del archivo**. En MP4 se elimina el `trak` de audio del contenedor (`src/quitarAudioMp4.js`), leyendo solo el `moov` y reconstruyendo el archivo con `Blob.slice()`: funciona con vídeos de varios GB sin cargarlos en memoria y reajusta los offsets si el índice va delante de los datos. Para WebM se usa FFmpeg.wasm (`-map 0:v:0 -an`, con reintento re-codificando). El archivo resultante (sin audio) es el que se guarda, se reproduce y se copia al servidor. Si no se puede quitar el audio, **el vídeo no se carga** y se muestra un aviso. Las notas de voz importadas sí se reproducen con audio (botón ▶).
+
 ---
 
 ## ✨ Funcionalidades por hoja
@@ -11,7 +13,7 @@ Stack: **React 19 + Vite 8**, **FFmpeg.wasm**, **mediabunny**, **Firebase** e **
 ### 1. `Base de datos`
 - Tabla de archivos/registros (`DATOS` + `VIDEO`).
 - Alta de registros y asociación de vídeos.
-- Importación de montajes en JSON (incluye notas de voz del export «base datos» de `futbol`: texto y audio), con el mismo formato que las acciones: disponibles solo en el desplegable `NOTAS` de `Cortes`. Clic en el número → marca en azul e inserta la nota en `Montaje` (como otras acciones); minuto clicable → va al reproductor y reproduce; `-`/`+` ajustan el tiempo; `×` elimina; ▶/■ reproduce el audio.
+- Importación de montajes en JSON (incluye notas de voz del export «base datos» de `futbol`, tanto en `notasVoz` como en `payload.audios`, y del export de la hoja «videos» que las guarda en `filas[].audioUrl` con su minuto en `inicio`: texto y audio), con el mismo formato que las acciones: disponibles solo en el desplegable `NOTAS` de `Cortes`. **Cada nota tiene un botón ▶ (■ mientras suena); al pulsarlo se oye su audio de voz**. También suena al pulsar la fila, el número o el minuto; en estos dos últimos casos, si tiene minuto, el reproductor salta a ese punto (el MIME de los data URL se corrige según la cabecera real: algunos exports etiquetan `audio/webm` audios que son MP4/AAC). El número además marca en azul e inserta la nota en `Montaje` (como otras acciones); Cada nota muestra su **inicio y final** (en vez de solo el minuto) cuando el archivo los trae. El campo de texto de cada nota es editable (se guarda en la sesión y en el JSON); `-`/`+` desplazan inicio y final; ▶/■ reproducen/paran la nota.
 - Carga de archivos `.json` guardados con el botón **Guardar** de `Cortes`: se detectan como export de cortes, se restauran y se añade el registro a la tabla.
 - Gestión de vídeos ocultos y biblioteca local.
 - Botón «Limpiar base de datos» (con confirmación) para borrar registros, vídeos y notas de la hoja.
@@ -22,7 +24,7 @@ Stack: **React 19 + Vite 8**, **FFmpeg.wasm**, **mediabunny**, **Firebase** e **
 - Marcado de cortes sobre el vídeo.
 - El campo *Nombre* de cada corte sugiere automáticamente el texto ya escrito en los cortes anteriores (nombres y acciones), como autocompletado predictivo al escribir.
 - Recorte de clips con FFmpeg.wasm.
-- Botón **Guardar**: exporta todos los cortes (marcas, duraciones, nombres, acciones, fotos y edición) a un archivo `.json` que luego se puede cargar en `Base de datos`.
+- Botón **Guardar**: exporta todos los cortes (marcas, duraciones, nombres, acciones, fotos y edición) **y las notas de voz con su audio** a un archivo `.json` que luego se puede cargar en `Base de datos`. Las notas también se conservan en la sesión local.
 
 ### 3. `Edición`
 - Captura de frames del vídeo.
@@ -63,7 +65,8 @@ Stack: **React 19 + Vite 8**, **FFmpeg.wasm**, **mediabunny**, **Firebase** e **
 | `src/TratamientoApp.jsx` | Aplicación principal: estado, hojas, editor, cortes y montaje. |
 | `src/persistencia.js` | IndexedDB (`tratamiento-dibujos`): stores `videos`, `imagenes`, `capturas`, `sesion`; guardar/cargar/limpiar sesión y vídeos. |
 | `src/estimacionMontaje.js` | `estimarDuracionMontaje(filas, opts)`: duración real estimada del montaje (periodos + animaciones + imágenes − d/2 por fundido) sin tocar el servidor. Espejo de la aritmética de `construirPlanMontaje`. |
-| `src/ffmpegUtil.js` | Carga FFmpeg.wasm, `trimVideo`, `framesToVideo`, `isFFmpegSupported`. |
+| `src/ffmpegUtil.js` | Carga FFmpeg.wasm, `quitarAudioVideo`, `trimVideo`, `framesToVideo`, `isFFmpegSupported`. |
+| `src/quitarAudioMp4.js` | Quita el `trak` de audio de un MP4 por rangos, sin cargar el archivo en memoria (vídeos de varios GB). |
 | `src/mp4Demux.js` | Lector MP4 mínimo sin dependencias: enumera muestras de vídeo para `VideoDecoder`. |
 | `src/firebase.js` | Configuración Firebase (RTDB + Auth). **Requiere rellenar las credenciales.** |
 | `src/App.jsx` | Monta `TratamientoApp`. |
