@@ -174,6 +174,7 @@ powershell -ExecutionPolicy Bypass -File scripts\\auto-update.ps1
 
 ### Cambios importantes
 
+- **2026-12-07**: corregida la inserción de imágenes en `Montaje`: el botón **Imagen / Video** intentaba leer el fichero con una variable fuera de ámbito (`file` solo existe en la rama de vídeo), así que saltaba un error y la imagen no se añadía a la lista. Ahora se lee el fichero realmente seleccionado.
 - **2026-12-03**: corregido el grosor del borde de círculos/elipses (y cuadrados) en los vídeos generados: el trazo ya no hereda la opacidad del relleno, así que se ve igual al reproducir el corte que en `Edición`. Las animaciones ya guardadas se pueden actualizar con **Regenerar vídeos** en `Montaje`.
 - **2026-12-01**: autocompletado predictivo en el campo *Nombre* de `Cortes`: al escribir se sugieren los nombres/acciones ya usados en los cortes anteriores.
 - **2026-11-20**: botón **Guardar** en `Cortes` que exporta todos los cortes a `.json`; el import `.json` de `Base de datos` detecta ese formato, lo lee y registra el archivo en la tabla.

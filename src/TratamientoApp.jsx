@@ -8017,7 +8017,7 @@ const terminar = () => {
                   return copy;
                 });
                 };
-                reader.readAsDataURL(file);
+                reader.readAsDataURL(original);
                 e.target.value = '';
               }}
             />
