@@ -99,6 +99,12 @@ export default function NotasVozPanel({ notas, onSeekMinuto, onAjustarMinuto, ge
     }
   };
 
+  const irAlMinuto = (n) => {
+    if (!onSeekMinuto) return;
+    const t = (n.minuto != null && n.minuto !== '') ? n.minuto : ((n.inicio != null && n.inicio !== '') ? n.inicio : null);
+    if (t != null) onSeekMinuto(t);
+  };
+
   const toggle = (n, clave) => {
     const el = reproductores.current[clave];
     if (sonando === clave && el) {
@@ -107,11 +113,9 @@ export default function NotasVozPanel({ notas, onSeekMinuto, onAjustarMinuto, ge
       setSonando(null);
     } else {
       reproducir(n, clave);
+      // Al darle al play, el vídeo salta y se reproduce en el momento de la nota.
+      irAlMinuto(n);
     }
-  };
-
-  const irAlMinuto = (n) => {
-    if (onSeekMinuto && n.minuto != null && n.minuto !== '') onSeekMinuto(n.minuto);
   };
 
   const sinAudio = items.filter(n => !(n.dataUrl || n.audio)).length;

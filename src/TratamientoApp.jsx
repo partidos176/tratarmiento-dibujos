@@ -1173,11 +1173,16 @@ const bdVideoTargetRef = useRef(null);
     }));
   };
   const parsearTiempo = (str) => {
-    const partes = String(str).trim().split(':').map(Number);
+    if (str == null || str === '') return null;
+    // Acepta «ss», «mm:ss» y «h:mm:ss», aunque el texto traiga prefijos
+    // (p. ej. «MIN 12:34») o un rango («12:34 - 13:20»): se toma el primer tiempo.
+    const m = String(str).match(/(\d+(?::\d+){0,2})/);
+    if (!m) return null;
+    const partes = m[1].split(':').map(Number);
     if (partes.some(n => Number.isNaN(n))) return null;
+    if (partes.length === 3) return partes[0] * 3600 + partes[1] * 60 + partes[2];
     if (partes.length === 2) return partes[0] * 60 + partes[1];
-    if (partes.length === 1) return partes[0];
-    return null;
+    return partes[0];
   };
   const minutosAMmss = (m) => {
     const s = Math.max(0, Math.floor(Number(m) * 60));
