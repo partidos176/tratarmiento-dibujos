@@ -175,6 +175,8 @@ powershell -ExecutionPolicy Bypass -File scripts\\auto-update.ps1
 
 ### Cambios importantes
 
+- **2026-12-13**: nuevo botón **CERRAR** junto a la duración estimada en `Montaje`: pide confirmación, borra del servidor el vídeo cacheado y las animaciones (`.webm`/`.mp4`, conserva las imágenes) y cierra la aplicación.
+- **2026-12-13**: corregido el `OUT_OF_MEMORY` que cerraba la pestaña al abrir la app: FFmpeg (WASM) se cargaba al arrancar aunque no se fuera a usar. Ahora se carga solo cuando se procesa un vídeo (quitar audio, recortar o generar animaciones); en MP4 se prueba primero el remux directo, que no necesita FFmpeg. También corregida la pérdida de la sesión de `Montaje` al recargar: el guardado automático escribía el estado vacío inicial encima de la sesión guardada si la carga (IndexedDB) tardaba más de 1 s.
 - **2026-12-11**: botón **×** junto a − / + en cada corte de `Cortes` para borrarlo (con confirmación) y eliminar también sus datos asociados.
 - **2026-12-11**: al pulsar ▶ en una nota de voz de `Cortes`, además de oírse la nota, el vídeo salta y se reproduce en el momento de la nota (usa `inicio` si no tiene `minuto`).
 - **2026-12-07**: corregida la inserción de imágenes en `Montaje`: el botón **Imagen / Video** intentaba leer el fichero con una variable fuera de ámbito (`file` solo existe en la rama de vídeo), así que saltaba un error y la imagen no se añadía a la lista. Ahora se lee el fichero realmente seleccionado.

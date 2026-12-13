@@ -11,7 +11,6 @@ let contadorSinAudio = 0;
 // del original no se puede copiar al contenedor de salida, reintenta
 // re-codificando solo el vídeo. Nunca devuelve un archivo con audio.
 export const quitarAudioVideo = async (videoBlob, ext = 'mp4') => {
-  const ffmpeg = await loadFFmpeg();
   const extension = ext === 'mp4' ? 'mp4' : 'webm';
   const mime = extension === 'mp4' ? 'video/mp4' : 'video/webm';
   // En MP4 se quita el trak de audio directamente del contenedor: no carga
@@ -23,6 +22,7 @@ export const quitarAudioVideo = async (videoBlob, ext = 'mp4') => {
       console.warn('No se pudo quitar el audio del contenedor MP4, se prueba FFmpeg', e);
     }
   }
+  const ffmpeg = await loadFFmpeg();
   const id = ++contadorSinAudio;
   const inputName = `sa_in_${id}.${extension}`;
   const outRemux = `sa_rm_${id}.${extension}`;

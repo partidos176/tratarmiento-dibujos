@@ -122,7 +122,10 @@ const [hoja, setHoja] = useState('Base de datos');
     // Al recargar se empieza de cero: lo que se hubiese copiado a la carpeta
     // del servidor se borra antes de cargar nada.
     try { borrarVideosCopiados(); } catch (_) {}
-    try { loadFFmpeg().catch(() => {}); } catch (_) {}
+    // FFmpeg se carga solo cuando se necesita (quitarAudioVideo / trim /
+    // framesToVideo). Cargar el WASM al arrancar reservaba varios GB de
+    // espacio mapeado y hacía que el navegador cerrase la pestaña con
+    // OUT_OF_MEMORY nada más abrir la app.
     const iv = setInterval(comprobarServidor, 10000);
     return () => clearInterval(iv);
   }, []);
@@ -1084,6 +1087,10 @@ const bdVideoTargetRef = useRef(null);
   }, []);
 
   useEffect(() => {
+    // No guardar antes de terminar de cargar la sesión: el estado inicial
+    // vacío se escribía encima de la sesión guardada si la carga (IndexedDB)
+    // tardaba más de 1 s, y en la siguiente carga ya se leía vacío.
+    if (!capsListasRef.current) return;
     const timer = setTimeout(() => guardarSesion(filasMontaje, capturas), 1000);
     return () => clearTimeout(timer);
   }, [filasMontaje, capturas]);
@@ -8300,6 +8307,7 @@ const terminar = () => {
                 'fundidos −' + est.fundidos.toFixed(1) + ' s',
               ].join(' · ');
               return (
+                <>
                 <div
                   title={'Duración real estimada (la que informa la descarga): ' + desglose
                     + (est.sinMetraje.length ? '\nSin metraje: ' + est.sinMetraje.join(', ') : '')
@@ -8309,6 +8317,28 @@ const terminar = () => {
                   <span style={{ color: '#94a3b8', fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Real</span>
                   <span style={{ fontFamily: 'var(--font-mono, JetBrains Mono, monospace)', fontWeight: 700, fontSize: '0.8rem', color: est.motivo ? '#94a3b8' : '#38bdf8' }}>{est.motivo ? '—' : formatoTiempo(est.segundos)}</span>
                 </div>
+                <button
+                  onClick={async () => {
+                    if (!window.confirm('Se borrarán del servidor el vídeo y las animaciones, y se cerrará la aplicación. ¿Continuar?')) return;
+                    setAviso('Limpiando el servidor y cerrando…');
+                    try {
+                      const r = await fetchConTimeout(SERVIDOR_MONTAJE + '/api/cerrar', { method: 'POST' }, 15000);
+                      if (!r || !r.ok) throw new Error('el servidor no respondió');
+                      await r.json().catch(() => null);
+                    } catch (e) {
+                      setAviso('No se pudo limpiar el servidor (' + ((e && e.message) || e) + ')');
+                      return;
+                    }
+                    // window.close() solo funciona en pestañas abiertas por
+                    // script: si el navegador lo bloquea, al menos sacamos la
+                    // aplicación de la pantalla dejando la pestaña en blanco.
+                    try { window.close(); } catch (_) {}
+                    setTimeout(() => { try { if (!window.closed) window.location.replace('about:blank'); } catch (_) {} }, 500);
+                  }}
+                  title="Borra el vídeo y las animaciones del servidor y cierra la aplicación"
+                  style={{ background: '#7f1d1d', border: '1px solid #ef4444', borderRadius: '8px', padding: '0.5rem 0.9rem', fontFamily: 'Inter, sans-serif', fontWeight: 800, fontSize: '0.7rem', color: '#ffffff', letterSpacing: '0.05em', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                >CERRAR</button>
+                </>
               );
             })()}
           </div>
