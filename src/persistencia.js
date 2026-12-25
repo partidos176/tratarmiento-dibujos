@@ -252,6 +252,19 @@ export const borrarTodoLocal = async () => {
   } catch (_) {}
 };
 
+// Limpieza de la hoja Base de datos: además de los índices locales, borra
+// los blobs de IndexedDB que si no quedaban huérfanos (vídeos en `videos`
+// y animaciones/capturas en `capturas`) y la sesión guardada, para que las
+// capturas/animaciones no resuciten al recargar.
+export const limpiarBaseDeDatos = async () => {
+  try {
+    for (const k of ['bd_archivos', 'bd_videos', 'fm_sesion', 'cap_sesion', 'preview_anim']) {
+      try { localStorage.removeItem(k); } catch (_) {}
+    }
+  } catch (_) {}
+  for (const s of ['videos', 'capturas', 'sesion']) await dbClear(s);
+};
+
 export const guardarVideosBD = async (lista) => {
   try {
     const idx = [];

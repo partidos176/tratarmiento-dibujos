@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { guardarSesion, cargarSesion, guardarVideosBD, cargarVideosBD, borrarTodoLocal, guardarBlobVideoExport, leerBlobVideoExport } from './persistencia';
+import { guardarSesion, cargarSesion, guardarVideosBD, cargarVideosBD, borrarTodoLocal, limpiarBaseDeDatos, guardarBlobVideoExport, leerBlobVideoExport } from './persistencia';
 import { loadFFmpeg, isFFmpegSupported, quitarAudioVideo } from './ffmpegUtil';
 // fetchFile sale solo de aqui. Antes ademas se hacia un await import('@ffmpeg/util')
 // en cuatro sitios mas, pero como el modulo ya se carga de forma estatica ese await
@@ -6497,15 +6497,18 @@ const terminar = () => {
             />
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.5rem' }}>
               <button
-                onClick={() => {
-                  if (!window.confirm('¿Limpiar la hoja Base de datos (registros y vídeos) y las notas cargadas?')) return;
+                onClick={async () => {
+                  if (!window.confirm('¿Limpiar la hoja Base de datos? Se eliminarán los registros, los vídeos, las animaciones, las capturas y las notas cargadas. Esta acción no se puede deshacer.')) return;
                   setArchivosBD([]);
                   setVideosBD([]);
                   setNotasVoz([]);
-                  try { localStorage.removeItem('bd_archivos'); } catch (_) {}
-                  try { localStorage.removeItem('bd_videos'); } catch (_) {}
+                  setCapturas([]);
+                  setFilasMontaje([]);
+                  setPreviewMontaje(null);
+                  try { localStorage.removeItem('preview_anim'); } catch (_) {}
+                  await limpiarBaseDeDatos();
                 }}
-                title="Borra los registros, vídeos y notas de la hoja Base de datos"
+                title="Borra los registros, vídeos, animaciones, capturas y notas de la hoja Base de datos"
                 style={{ background: '#dc2626', border: 'none', borderRadius: '8px', padding: '0.45rem 0.9rem', fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: '0.8rem', color: '#ffffff', cursor: 'pointer' }}
               >
                 Limpiar base de datos
